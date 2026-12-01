@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="ledBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f19" />
+      <stop offset="50%" stop-color="#161b2e" />
+      <stop offset="100%" stop-color="#0a0d14" />
+    </linearGradient>
+    <linearGradient id="ledNeon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22c55e" />
+      <stop offset="50%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+    <linearGradient id="screenGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#60a5fa" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#ledBgGrad)" stroke="url(#ledNeon)" stroke-width="10" />
+  <rect x="88" y="132" width="336" height="204" rx="22" fill="#0f172a" stroke="url(#screenGlow)" stroke-width="8" />
+  <g fill="#22c55e" opacity="0.85">
+    <circle cx="132" cy="172" r="8" />
+    <circle cx="164" cy="172" r="8" />
+    <circle cx="196" cy="172" r="8" />
+  </g>
+  <polygon points="232,194 298,234 232,274" fill="url(#screenGlow)" />
+  <rect x="156" y="366" width="200" height="20" rx="10" fill="url(#ledNeon)" opacity="0.9" />
+</svg>

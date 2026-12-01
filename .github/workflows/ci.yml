@@ -1,0 +1,66 @@
+name: CI - Build & Test (Windows & Ubuntu)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'ubuntu-24.04'
+          - platform: 'windows-latest'
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Ubuntu Native Dependencies
+        if: matrix.platform == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libasound2-dev \
+            libvulkan-dev \
+            pkg-config
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build & Test EventLink Protocol (TS)
+        run: |
+          npm --prefix packages/eventlink-protocol/ts install
+          npm --prefix packages/eventlink-protocol/ts run build
+          npm --prefix packages/eventlink-protocol/ts run typecheck
+          npm --prefix packages/eventlink-protocol/ts test
+
+      - name: Build & Test LEDStage Frontend
+        run: |
+          npm --prefix frontend install
+          npm --prefix frontend run typecheck
+          npm --prefix frontend test
+          npm --prefix frontend run build
+
+      - name: Test EventLink Rust Crate
+        run: cargo test --manifest-path packages/eventlink-protocol/Cargo.toml
+
+      - name: Check & Test LEDStage Tauri Rust Backend
+        run: cargo test --manifest-path src-tauri/Cargo.toml

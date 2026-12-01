@@ -1,0 +1,18 @@
+{
+  "name": "ledstage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight Live Event LED Screen Playout & Stage Cue Workstation",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "dev:hub": "npm --prefix packages/eventlink-protocol/ts run dev:hub",
+    "build:protocol": "npm --prefix packages/eventlink-protocol/ts run build",
+    "build": "npm run build:protocol && npm --prefix frontend run build",
+    "test": "npm --prefix packages/eventlink-protocol/ts test && npm --prefix frontend run test",
+    "typecheck": "npm --prefix packages/eventlink-protocol/ts run typecheck && npm --prefix frontend run typecheck",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}
