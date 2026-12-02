@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Film,
   Image as ImageIcon,
@@ -9,6 +9,7 @@ import {
   Music,
   Settings,
   Plus,
+  UploadCloud,
   X
 } from "lucide-react";
 import type { DeckSummary } from "@event-suite/protocol";
@@ -16,6 +17,10 @@ import {
   MIME_DRAG_LED_CUE,
   MIME_DRAG_PLAYMUSIC_SLOT
 } from "../constants/stageTheme";
+import {
+  hasLiveStream,
+  subscribeLiveStreams
+} from "../features/canvas/liveStreamRegistry";
 import {
   formatTimecode,
   getCueEffectiveDurationMs
@@ -37,6 +42,7 @@ export interface CuePlaylistProps {
     label: string | null
   ) => void;
   onAttachLocalMedia: (cueId: string, file: File) => void;
+  onBatchDropMediaFiles: (files: File[]) => void;
   onAddNewCue: () => void;
 }
 
@@ -82,21 +88,56 @@ export const CuePlaylist: React.FC<CuePlaylistProps> = ({
   onMoveCueToIndex,
   onPairCueAudio,
   onAttachLocalMedia,
+  onBatchDropMediaFiles,
   onAddNewCue
 }) => {
   const [dragTarget, setDragTarget] = useState<{
     cueId: string;
     mode: "reorder" | "pair";
   } | null>(null);
+  const [isContainerFileDrag, setIsContainerFileDrag] = useState(false);
+  const [, setStreamTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeLiveStreams(() => setStreamTick((n) => n + 1));
+  }, []);
 
   const deckById = new Map<number, DeckSummary>(
     playMusicDecks.map((d) => [d.id, d])
   );
 
+  const handleContainerDragOver = (e: React.DragEvent) => {
+    const types = Array.from(e.dataTransfer.types);
+    if (
+      types.includes("Files") &&
+      !types.includes(MIME_DRAG_LED_CUE) &&
+      !types.includes(MIME_DRAG_PLAYMUSIC_SLOT)
+    ) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setIsContainerFileDrag(true);
+    }
+  };
+
+  const handleContainerDrop = (e: React.DragEvent) => {
+    setIsContainerFileDrag(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      onBatchDropMediaFiles(Array.from(e.dataTransfer.files));
+    }
+  };
+
   return (
     <section
       aria-label="Kịch bản"
-      className="h-full min-h-0 flex flex-col rounded-xl bg-stage-surface border border-stage-border overflow-hidden"
+      onDragOver={handleContainerDragOver}
+      onDragLeave={() => setIsContainerFileDrag(false)}
+      onDrop={handleContainerDrop}
+      className={`h-full min-h-0 flex flex-col rounded-xl bg-stage-surface border overflow-hidden transition-colors ${
+        isContainerFileDrag
+          ? "border-blue-400 ring-2 ring-blue-500/60"
+          : "border-stage-border"
+      }`}
     >
       {/* Minimal Header: KỊCH BẢN (N) + [+ Thêm] */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stage-border bg-slate-950/60 flex-shrink-0">
@@ -122,13 +163,21 @@ export const CuePlaylist: React.FC<CuePlaylistProps> = ({
       {/* 2–3 Column Draggable Cue Card Grid */}
       {cues.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2.5">
-          <p className="text-xs font-semibold text-slate-400">
-            Chưa có tiết mục nào
-          </p>
+          <div className="w-11 h-11 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-blue-400">
+            <UploadCloud className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-bold text-slate-200">
+              Show đang trống — Chưa có tiết mục nào
+            </p>
+            <p className="text-[11px] text-slate-400 max-w-xs">
+              Kéo thả nhiều file Video / Ảnh từ máy tính vào đây để tạo nhanh kịch bản, hoặc bấm nút bên dưới để thêm nguồn Web, Quay cửa sổ, Camera.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onAddNewCue}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+            className="mt-1 inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Thêm tiết mục</span>
@@ -227,6 +276,7 @@ export const CuePlaylist: React.FC<CuePlaylistProps> = ({
 
                     const file = e.dataTransfer.files?.[0];
                     if (file) {
+                      e.stopPropagation();
                       onAttachLocalMedia(cue.id, file);
                     }
                   }}
@@ -281,6 +331,14 @@ export const CuePlaylist: React.FC<CuePlaylistProps> = ({
                         {renderSourceIcon(cue.source.type)}
                         <span>{getSourceDurationText(cue, pairedDeck)}</span>
                       </span>
+                      {(cue.source.type === "screen" ||
+                        cue.source.type === "capture_card") &&
+                        hasLiveStream(cue.id) && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold text-emerald-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            Đang thu
+                          </span>
+                        )}
                     </div>
 
                     {pairedLabel && (

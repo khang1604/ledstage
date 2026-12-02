@@ -103,6 +103,27 @@ export function createDemoCues(): CueItem[] {
   ];
 }
 
+export function createEmptyShowProject(): ShowProject {
+  return {
+    version: "1.0.0",
+    name: "Show mới",
+    cues: [],
+    output: {
+      active: false,
+      target: {
+        mode: "monitor_fullscreen",
+        monitorIndex: 1
+      },
+      alwaysOnTop: true,
+      hideCursor: true,
+      lockWindow: true
+    },
+    masterVolume: 1.0,
+    masterMuted: false,
+    updatedAt: new Date().toISOString()
+  };
+}
+
 export function createDemoShowProject(): ShowProject {
   return {
     version: "1.0.0",

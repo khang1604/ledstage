@@ -2,6 +2,17 @@
 
 ## Completed Deliverables
 
+### Milestone 3 — Empty Show Start, Compact Switcher Bar & Real Multi-Source Input + Unified LED WebviewWindow Output [2026-12-02]
+- **Empty Show Startup & Batch Drag-Drop (`demoShow.ts`, `useShowStore.ts`, `CuePlaylist.tsx`, `TopToolbar.tsx`, `src-tauri/src/show/model.rs`):**
+  - Replaced the 5 hardcoded demo cues with a clean empty default show (`name: "Show mới"`, `cues: []`, `liveCueId: null`, `nextCueId: null`, `isPlaying: false`) in both frontend and Rust `ShowProject::default()`.
+  - Added `"Show mới"` toolbar action and multi-file drag-and-drop creation directly onto `KỊCH BẢN` with real `<video>` metadata duration probing.
+- **Compact Center Switcher & Countdown Readout (`PreviewProgramBar.tsx`, `index.css`):**
+  - Narrowed the center column from `224px` to `148px`, replaced the oversized square countdown box with a sleek `40px` horizontal pill readout, compacted `CHUYỂN CẢNH` (`40px`) and `Đóng băng` (`36px`), and widened the 16:9 `KẾ TIẾP` / `ĐANG CHIẾU` monitors (`max-w-[540px]`).
+- **5 Real Working Sources + Unified Fullscreen LED Output (`webEmbedHelper.ts`, `liveStreamRegistry.ts`, `streamMirrorBridge.ts`, `ProjectorOutputView.tsx`, `projectorSync.ts`, `output_window.rs`, `tauri.conf.json`):**
+  - Hidden unimplemented `ndi` from `CueInspector`; implemented real Screen/Window Capture (`getDisplayMedia`), real Camera / USB HDMI Capture (`enumerateDevices` + `getUserMedia`), and real Web / YouTube / Google Slides / Vimeo embeds (`youtube-nocookie.com/embed/...` with thumbnail preview in `KẾ TIẾP` and double-audio mute guard when `Màn LED` is active).
+  - Upgraded Tauri Desktop LED Output (`ensure_projector_webview_window`) to a borderless fullscreen `WebviewWindow` loading `index.html?mode=projector`, synced via `BroadcastChannel` + local loopback `RTCPeerConnection` (`streamMirrorBridge.ts`).
+- **Verification:** `12/12` protocol + `13/13` frontend tests (`25/25` total), `tsc --noEmit && vite build`, and live Browser QA passed (`0` console errors; verified `148px` switcher, `40px` readout, 5 real sources, YouTube thumbnail + live iframe embed, and `Show mới` reset).
+
 ### Milestone 2 — Minimalist Card-Grid Schema & Grouped Song Pairing (`src-tauri`)
 - **`src-tauri/src/show/model.rs` & `defaults.rs`**:
   - Added `keymap: String`, `linked_audio_slot_id: Option<u32>`, and `linked_audio_label: Option<String>` (`camelCase` JSON: `keymap`, `linkedAudioSlotId`, `linkedAudioLabel`) to `CueItem`.

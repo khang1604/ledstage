@@ -17,6 +17,7 @@ pub fn default_quick_triggers() -> Vec<QuickTriggerItem> {
     }]
 }
 
+#[allow(dead_code)]
 pub fn default_demo_cues() -> Vec<CueItem> {
     vec![
         CueItem {

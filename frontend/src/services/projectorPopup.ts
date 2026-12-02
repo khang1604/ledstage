@@ -1,8 +1,12 @@
 import type { MonitorDescriptor, OutputConfig } from "../types/show";
 
 let projectorWindow: Window | null = null;
-let projectorCanvas: HTMLCanvasElement | null = null;
 
+/**
+ * Browser-mode LED Output window: opens `?mode=projector` on the same origin so
+ * Browser mode and Tauri Desktop WebviewWindow share 100% identical WYSIWYG rendering
+ * (Video, Image, Screen Capture, Camera/HDMI, and Web/YouTube embeds).
+ */
 export function syncBrowserProjectorWindow(
   config: OutputConfig,
   monitors: MonitorDescriptor[]
@@ -36,6 +40,7 @@ export function syncBrowserProjectorWindow(
         })();
 
   if (!projectorWindow || projectorWindow.closed) {
+    const projectorUrl = `${window.location.origin}${window.location.pathname}?mode=projector`;
     const features = [
       "popup=yes",
       `left=${targetRect.x}`,
@@ -49,46 +54,17 @@ export function syncBrowserProjectorWindow(
     ].join(",");
 
     try {
-      projectorWindow = window.open("", "ledstage_projector_output", features);
+      projectorWindow = window.open(
+        projectorUrl,
+        "ledstage_projector_output",
+        features
+      );
     } catch {
       projectorWindow = null;
     }
   }
 
-  if (!projectorWindow || projectorWindow.closed) {
-    projectorCanvas = null;
-    return false;
-  }
-
-  const doc = projectorWindow.document;
-  doc.title = "LEDStage — Cửa Sổ Đầu Ra Màn Hình LED";
-  doc.body.style.margin = "0";
-  doc.body.style.backgroundColor = "#000000";
-  doc.body.style.overflow = "hidden";
-  doc.body.style.cursor = config.hideCursor ? "none" : "default";
-
-  let canvas = doc.getElementById("ledstage-projector-canvas") as HTMLCanvasElement | null;
-  if (!canvas) {
-    canvas = doc.createElement("canvas");
-    canvas.id = "ledstage-projector-canvas";
-    canvas.width = 1280;
-    canvas.height = 720;
-    canvas.style.width = "100vw";
-    canvas.style.height = "100vh";
-    canvas.style.display = "block";
-    doc.body.innerHTML = "";
-    doc.body.appendChild(canvas);
-  }
-  projectorCanvas = canvas;
-  return true;
-}
-
-export function getProjectorCanvas(): HTMLCanvasElement | null {
-  if (!projectorWindow || projectorWindow.closed) {
-    projectorCanvas = null;
-    return null;
-  }
-  return projectorCanvas;
+  return Boolean(projectorWindow && !projectorWindow.closed);
 }
 
 export function closeBrowserProjectorWindow(): void {
@@ -96,5 +72,4 @@ export function closeBrowserProjectorWindow(): void {
     projectorWindow.close();
   }
   projectorWindow = null;
-  projectorCanvas = null;
 }

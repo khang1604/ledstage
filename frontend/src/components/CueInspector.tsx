@@ -1,11 +1,33 @@
-import React, { useState } from "react";
-import { X, Check, Upload, Trash2, Keyboard } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  X,
+  Check,
+  Upload,
+  Trash2,
+  Keyboard,
+  Monitor,
+  Camera,
+  RefreshCw,
+  Square,
+  Globe
+} from "lucide-react";
 import type { DeckSummary } from "@event-suite/protocol";
 import {
   LOOP_MODE_LABELS,
   SOURCE_TYPE_LABELS,
   TRANSITION_KIND_LABELS
 } from "../constants/stageTheme";
+import {
+  getLiveStreamLabel,
+  hasLiveStream,
+  listVideoCaptureDevices,
+  startCameraCaptureForCue,
+  startScreenCaptureForCue,
+  stopLiveStreamForCue,
+  subscribeLiveStreams,
+  type CaptureDeviceOption
+} from "../features/canvas/liveStreamRegistry";
+import { resolveWebEmbed } from "../features/canvas/webEmbedHelper";
 import type {
   CueItem,
   CueSource,
@@ -29,12 +51,12 @@ export interface CueInspectorProps {
   onAttachMediaFile: (cueId: string, file: File) => void;
 }
 
+// Show ONLY the 5 real working sources (NDI hidden until external SDK is integrated)
 const ALLOWED_SOURCE_TYPES: CueSourceType[] = [
   "video",
   "image",
-  "capture_card",
   "screen",
-  "ndi",
+  "capture_card",
   "web"
 ];
 
@@ -46,32 +68,36 @@ function buildDefaultSourceForType(
     case "video":
       return {
         type: "video",
-        path: prev.type === "video" ? prev.path : "media/video_su_kien.mp4",
-        durationMs: 90000,
+        path: prev.type === "video" ? prev.path : "",
+        durationMs: 0,
         hasAudio: true
       };
     case "image":
       return {
         type: "image",
-        path: prev.type === "image" ? prev.path : "media/khung_hinh.png",
+        path: prev.type === "image" ? prev.path : "",
         durationMs: 0
       };
     case "capture_card":
       return {
         type: "capture_card",
-        deviceId: "hdmi-0",
-        label: "Camera Sân Khấu HDMI"
+        deviceId: prev.type === "capture_card" ? prev.deviceId : "",
+        label: prev.type === "capture_card" ? prev.label : "Camera / Card HDMI"
       };
     case "screen":
       return {
         type: "screen",
-        targetId: "screen-0",
-        label: "Màn hình trình chiếu"
+        targetId: prev.type === "screen" ? prev.targetId : "screen-live",
+        label: prev.type === "screen" ? prev.label : "Chưa chọn cửa sổ / màn hình"
+      };
+    case "web":
+      return {
+        type: "web",
+        url: prev.type === "web" ? prev.url : "https://www.youtube.com/watch?v=",
+        fps: 30
       };
     case "ndi":
-      return { type: "ndi", sourceName: "NDI-San-Khau" };
-    case "web":
-      return { type: "web", url: "https://example.com", fps: 30 };
+      return { type: "ndi", sourceName: "NDI" };
   }
 }
 
@@ -88,13 +114,127 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
   const [isCapturingKey, setIsCapturingKey] = useState(false);
   const [keymapError, setKeymapError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [isStartingCapture, setIsStartingCapture] = useState(false);
+  const [streamConnected, setStreamConnected] = useState(() =>
+    hasLiveStream(cue.id)
+  );
+  const [liveLabel, setLiveLabel] = useState<string | null>(() =>
+    getLiveStreamLabel(cue.id)
+  );
+  const [cameraDevices, setCameraDevices] = useState<CaptureDeviceOption[]>([]);
+  const [isScanningCameras, setIsScanningCameras] = useState(false);
 
   const loadedDecks = filterLoadedPlayMusicDecks(playMusicDecks);
+
+  useEffect(() => {
+    return subscribeLiveStreams(() => {
+      setStreamConnected(hasLiveStream(draft.id));
+      setLiveLabel(getLiveStreamLabel(draft.id));
+    });
+  }, [draft.id]);
+
+  const scanCameras = async () => {
+    setIsScanningCameras(true);
+    setCaptureError(null);
+    try {
+      const devices = await listVideoCaptureDevices();
+      setCameraDevices(devices);
+      if (devices.length === 0) {
+        setCaptureError("Không tìm thấy Camera hoặc Card thu HDMI nào đang kết nối.");
+      } else if (
+        draft.source.type === "capture_card" &&
+        (!draft.source.deviceId || draft.source.deviceId === "hdmi-0")
+      ) {
+        const first = devices[0];
+        setDraft((prev) => ({
+          ...prev,
+          source: {
+            type: "capture_card",
+            deviceId: first.deviceId,
+            label: first.label
+          }
+        }));
+      }
+    } catch (err) {
+      setCaptureError(
+        err instanceof Error ? err.message : "Không quét được thiết bị camera."
+      );
+    } finally {
+      setIsScanningCameras(false);
+    }
+  };
+
+  useEffect(() => {
+    if (draft.source.type === "capture_card") {
+      void scanCameras();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.source.type]);
+
+  const handlePickScreen = async () => {
+    setIsStartingCapture(true);
+    setCaptureError(null);
+    try {
+      const { label } = await startScreenCaptureForCue(draft.id);
+      setDraft((prev) => ({
+        ...prev,
+        title: /^Tiết mục #\d+$/i.test(prev.title) ? label : prev.title,
+        source: {
+          type: "screen",
+          targetId: `live-${draft.id}`,
+          label
+        }
+      }));
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Đã hủy hoặc không thể quay màn hình.";
+      if (!msg.toLowerCase().includes("abort") && !msg.toLowerCase().includes("cancel")) {
+        setCaptureError(msg);
+      }
+    } finally {
+      setIsStartingCapture(false);
+    }
+  };
+
+  const handleStartCamera = async () => {
+    if (draft.source.type !== "capture_card") return;
+    setIsStartingCapture(true);
+    setCaptureError(null);
+    try {
+      const res = await startCameraCaptureForCue(
+        draft.id,
+        draft.source.deviceId
+      );
+      setDraft((prev) => ({
+        ...prev,
+        title: /^Tiết mục #\d+$/i.test(prev.title) ? res.label : prev.title,
+        source: {
+          type: "capture_card",
+          deviceId: res.deviceId,
+          label: res.label
+        }
+      }));
+    } catch (err) {
+      setCaptureError(
+        err instanceof Error
+          ? err.message
+          : "Không thể mở Camera / Card thu HDMI."
+      );
+    } finally {
+      setIsStartingCapture(false);
+    }
+  };
 
   const handleCaptureKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") {
+    if (
+      e.key === "Shift" ||
+      e.key === "Control" ||
+      e.key === "Alt" ||
+      e.key === "Meta"
+    ) {
       return;
     }
 
@@ -118,6 +258,11 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
     setDraft({ ...draft, keymap: check.normalizedKey });
     setIsCapturingKey(false);
   };
+
+  const webEmbed =
+    draft.source.type === "web"
+      ? resolveWebEmbed(draft.source.url, { autoplay: false, muted: true })
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -206,23 +351,25 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
             </div>
           )}
 
-          {/* Row 2: Loại nguồn & Đường dẫn / Thiết bị */}
+          {/* Row 2: Loại nguồn & Cấu hình thật */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
                 Loại nguồn
               </label>
               <select
-                value={draft.source.type}
-                onChange={(e) =>
+                value={draft.source.type === "ndi" ? "video" : draft.source.type}
+                onChange={(e) => {
+                  setCaptureError(null);
+                  const nextType = e.target.value as CueSourceType;
+                  if (nextType !== draft.source.type) {
+                    stopLiveStreamForCue(draft.id);
+                  }
                   setDraft({
                     ...draft,
-                    source: buildDefaultSourceForType(
-                      e.target.value as CueSourceType,
-                      draft.source
-                    )
-                  })
-                }
+                    source: buildDefaultSourceForType(nextType, draft.source)
+                  });
+                }}
                 className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
               >
                 {ALLOWED_SOURCE_TYPES.map((t) => (
@@ -238,15 +385,19 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
                 {draft.source.type === "video" || draft.source.type === "image"
                   ? "Tệp nguồn"
                   : draft.source.type === "web"
-                  ? "Địa chỉ Web (URL)"
-                  : "Thiết bị / Nguồn thu"}
+                  ? "Địa chỉ Web / YouTube / Google Slides"
+                  : draft.source.type === "screen"
+                  ? "Cửa sổ / Màn hình đang quay"
+                  : "Thiết bị Camera / Card HDMI"}
               </label>
+
               {(draft.source.type === "video" ||
                 draft.source.type === "image") && (
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
                     value={draft.source.path}
+                    placeholder="Chọn file video hoặc ảnh..."
                     onChange={(e) =>
                       setDraft({
                         ...draft,
@@ -263,7 +414,11 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
                     <span>Chọn</span>
                     <input
                       type="file"
-                      accept="video/*,image/*"
+                      accept={
+                        draft.source.type === "image"
+                          ? "image/*"
+                          : "video/*,image/*"
+                      }
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
@@ -272,6 +427,9 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
                           onAttachMediaFile(draft.id, file);
                           setDraft({
                             ...draft,
+                            title: /^Tiết mục #\d+$/i.test(draft.title)
+                              ? file.name.replace(/\.[^/.]+$/, "")
+                              : draft.title,
                             source: {
                               ...draft.source,
                               path: file.name,
@@ -285,81 +443,189 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
                 </div>
               )}
 
-              {draft.source.type === "capture_card" && (
-                <input
-                  type="text"
-                  value={draft.source.label ?? ""}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      source: {
-                        type: "capture_card",
-                        deviceId:
-                          draft.source.type === "capture_card"
-                            ? draft.source.deviceId
-                            : "hdmi-0",
-                        label: e.target.value
-                      }
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200"
-                />
-              )}
-
               {draft.source.type === "screen" && (
-                <input
-                  type="text"
-                  value={draft.source.label ?? ""}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      source: {
-                        type: "screen",
-                        targetId:
-                          draft.source.type === "screen"
-                            ? draft.source.targetId
-                            : "screen-0",
-                        label: e.target.value
-                      }
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200"
-                />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isStartingCapture}
+                      onClick={() => void handlePickScreen()}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                      <span>
+                        {isStartingCapture
+                          ? "Đang mở hộp thoại chọn..."
+                          : streamConnected
+                          ? "Đổi cửa sổ / màn hình..."
+                          : "Chọn cửa sổ / màn hình..."}
+                      </span>
+                    </button>
+                    {streamConnected && (
+                      <button
+                        type="button"
+                        onClick={() => stopLiveStreamForCue(draft.id)}
+                        title="Ngắt quay màn hình"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700/60 text-xs font-bold cursor-pointer"
+                      >
+                        <Square className="w-3 h-3" />
+                        <span>Ngắt</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-medium flex items-center gap-1.5">
+                    <span
+                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                        streamConnected ? "bg-emerald-400" : "bg-slate-600"
+                      }`}
+                    />
+                    <span
+                      className={`truncate ${
+                        streamConnected ? "text-emerald-300" : "text-slate-400"
+                      }`}
+                    >
+                      {streamConnected
+                        ? `Đang thu: ${liveLabel || draft.source.label}`
+                        : "Chưa kết nối — bấm nút trên để chọn PowerPoint, Chrome, Zoom hoặc màn hình"}
+                    </span>
+                  </div>
+                </div>
               )}
 
-              {draft.source.type === "ndi" && (
-                <input
-                  type="text"
-                  value={draft.source.sourceName}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      source: { type: "ndi", sourceName: e.target.value }
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-200"
-                />
+              {draft.source.type === "capture_card" && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={draft.source.deviceId}
+                      onChange={(e) => {
+                        const chosen = cameraDevices.find(
+                          (d) => d.deviceId === e.target.value
+                        );
+                        setDraft({
+                          ...draft,
+                          source: {
+                            type: "capture_card",
+                            deviceId: e.target.value,
+                            label: chosen?.label || "Camera / Card HDMI"
+                          }
+                        });
+                      }}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    >
+                      {cameraDevices.length === 0 && (
+                        <option value="">(Chưa tìm thấy camera / HDMI)</option>
+                      )}
+                      {cameraDevices.map((dev) => (
+                        <option key={dev.deviceId} value={dev.deviceId}>
+                          {dev.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={isScanningCameras}
+                      onClick={() => void scanCameras()}
+                      title="Quét lại thiết bị Camera / USB HDMI"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer flex-shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          isScanningCameras ? "animate-spin" : ""
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isStartingCapture}
+                      onClick={() =>
+                        streamConnected
+                          ? stopLiveStreamForCue(draft.id)
+                          : void handleStartCamera()
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer flex-shrink-0 ${
+                        streamConnected
+                          ? "bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700/60"
+                          : "bg-purple-600 hover:bg-purple-500 text-white"
+                      }`}
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{streamConnected ? "Ngắt" : "Kết nối"}</span>
+                    </button>
+                  </div>
+                  <div className="text-[11px] font-medium flex items-center gap-1.5">
+                    <span
+                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                        streamConnected ? "bg-emerald-400" : "bg-slate-600"
+                      }`}
+                    />
+                    <span
+                      className={`truncate ${
+                        streamConnected ? "text-emerald-300" : "text-slate-400"
+                      }`}
+                    >
+                      {streamConnected
+                        ? `Đang thu live: ${liveLabel || draft.source.label}`
+                        : "Chọn Webcam / USB HDMI Capture Card rồi bấm Kết nối"}
+                    </span>
+                  </div>
+                </div>
               )}
 
               {draft.source.type === "web" && (
-                <input
-                  type="url"
-                  value={draft.source.url}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      source: {
-                        type: "web",
-                        url: e.target.value,
-                        fps: 30
-                      }
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-200"
-                />
+                <div className="space-y-1.5">
+                  <input
+                    type="url"
+                    placeholder="https://www.youtube.com/watch?v=... hoặc link Slides/Canva"
+                    value={draft.source.url}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        source: {
+                          type: "web",
+                          url: e.target.value,
+                          fps: 30
+                        }
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-200"
+                  />
+                  {webEmbed && (
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <Globe
+                        className={`w-3.5 h-3.5 flex-shrink-0 ${
+                          webEmbed.valid ? "text-emerald-400" : "text-amber-400"
+                        }`}
+                      />
+                      <span
+                        className={
+                          webEmbed.valid ? "text-emerald-300" : "text-amber-300"
+                        }
+                      >
+                        {webEmbed.valid
+                          ? webEmbed.provider === "youtube"
+                            ? "YouTube hợp lệ — tự động đổi sang trình phát nhúng toàn màn hình"
+                            : webEmbed.provider === "google-slides"
+                            ? "Google Slides hợp lệ — tự động chuyển sang chế độ trình chiếu"
+                            : webEmbed.provider === "vimeo"
+                            ? "Vimeo hợp lệ — tự động nhúng toàn màn hình"
+                            : "URL Web hợp lệ (nếu trang chặn nhúng iframe, hãy dùng Quay cửa sổ)"
+                          : webEmbed.reason}
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>
+
+          {captureError && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-lg bg-rose-950/70 border border-rose-700/70 text-xs font-semibold text-rose-200"
+            >
+              {captureError}
+            </div>
+          )}
 
           {/* Row 3: Nhạc đi kèm (PlayMusic) */}
           <div>
@@ -469,13 +735,18 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
             </div>
           </div>
 
-          {/* Row 5: Âm lượng / Tắt tiếng (Video ONLY) */}
-          {draft.source.type === "video" && (
+          {/* Row 5: Âm lượng / Tắt tiếng (Video & Screen Capture) */}
+          {(draft.source.type === "video" ||
+            draft.source.type === "screen") && (
             <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={!draft.muted && draft.source.hasAudio !== false}
+                  checked={
+                    !draft.muted &&
+                    (draft.source.type !== "video" ||
+                      draft.source.hasAudio !== false)
+                  }
                   onChange={(e) =>
                     setDraft({
                       ...draft,
@@ -488,7 +759,11 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
                   }
                   className="w-4 h-4 rounded accent-emerald-500"
                 />
-                <span>Âm thanh Video ({Math.round(draft.volume * 100)}%)</span>
+                <span>
+                  {draft.source.type === "screen"
+                    ? `Âm thanh cửa sổ (${Math.round(draft.volume * 100)}%)`
+                    : `Âm thanh Video (${Math.round(draft.volume * 100)}%)`}
+                </span>
               </label>
 
               <input
@@ -522,6 +797,7 @@ export const CueInspector: React.FC<CueInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  stopLiveStreamForCue(draft.id);
                   onDeleteCue(draft.id);
                   onClose();
                 }}

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::show::defaults::{default_demo_cues, default_quick_triggers, validate_show_project};
+use crate::show::defaults::{default_quick_triggers, validate_show_project};
 
 pub const MAX_SHOW_JSON_BYTES: usize = 1_048_576;
 pub const MAX_CUES_PER_SHOW: usize = 500;
@@ -485,8 +485,8 @@ impl Default for ShowProject {
     fn default() -> Self {
         Self {
             version: default_schema_version(),
-            name: "Lễ Vinh Danh & Gala 2026".to_string(),
-            cues: default_demo_cues(),
+            name: "Show mới".to_string(),
+            cues: Vec::new(),
             quick_triggers: default_quick_triggers(),
             output: OutputConfig::default(),
             live_overlay: OverlaySpec::default(),

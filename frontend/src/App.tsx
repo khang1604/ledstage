@@ -6,6 +6,9 @@ import { OutputSettingsModal } from "./components/OutputSettingsModal";
 import { PlayMusicMiniDeck } from "./components/PlayMusicMiniDeck";
 import { PreviewProgramBar } from "./components/PreviewProgramBar";
 import { TopToolbar } from "./components/TopToolbar";
+import { createEmptyShowProject } from "./data/demoShow";
+import { stopAllLiveStreams } from "./features/canvas/liveStreamRegistry";
+import { startOperatorStreamMirrorHost } from "./features/canvas/streamMirrorBridge";
 import { useEventLink } from "./features/eventlink/useEventLink";
 import { useHotkeys } from "./hooks/useHotkeys";
 import {
@@ -67,6 +70,11 @@ export const App: React.FC = () => {
     return () => {
       active = false;
     };
+  }, []);
+
+  // Host local loopback WebRTC stream mirror for the 2nd LED Output window
+  useEffect(() => {
+    return startOperatorStreamMirrorHost();
   }, []);
 
   const anyModalOpen = Boolean(editingCueId) || isOutputModalOpen;
@@ -160,6 +168,48 @@ export const App: React.FC = () => {
     showNotice("success", "Đã lưu kịch bản");
   };
 
+  const probeVideoDurationMs = useCallback((objectUrl: string, cueId: string) => {
+    if (typeof document === "undefined") return;
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.src = objectUrl;
+    const cleanup = () => {
+      probe.removeAttribute("src");
+      probe.load();
+    };
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) {
+        const curCue = showStore
+          .getState()
+          .project.cues.find((c) => c.id === cueId);
+        if (curCue && curCue.source.type === "video") {
+          showStore.updateCue(cueId, {
+            source: {
+              ...curCue.source,
+              durationMs: Math.round(probe.duration * 1000)
+            }
+          });
+        }
+      }
+      cleanup();
+    };
+    probe.onerror = cleanup;
+  }, []);
+
+  const handleNewShow = () => {
+    if (project.cues.length > 0) {
+      const confirmed = window.confirm(
+        `Tạo Show mới trống? Toàn bộ ${project.cues.length} tiết mục hiện tại sẽ được xóa khỏi màn hình.`
+      );
+      if (!confirmed) return;
+    }
+    stopAllLiveStreams();
+    const emptyShow = createEmptyShowProject();
+    showStore.resetWithProject(emptyShow);
+    void syncShowProjectToBackend(emptyShow);
+    showNotice("success", "Đã tạo Show mới trống");
+  };
+
   const handleAddNewCue = () => {
     const nextIdx = project.cues.length + 1;
     const autoKeymap = pickNextFreeCueKeymap(project.cues, eventLink.decks);
@@ -169,22 +219,77 @@ export const App: React.FC = () => {
       keymap: autoKeymap,
       source: {
         type: "video",
-        path: `media/tiet_muc_${nextIdx}.mp4`,
-        durationMs: 90000,
-        hasAudio: false
+        path: "",
+        durationMs: 0,
+        hasAudio: true
       },
       loopMode: "once",
       inPointMs: 0,
       outPointMs: null,
       transition: { kind: "fade", durationMs: 500 },
       volume: 1.0,
-      muted: true,
+      muted: false,
       fadeAudio: true,
       linkedAudioSlotId: null,
       linkedAudioLabel: null
     };
     showStore.addCue(newCue);
     setEditingCueId(newCue.id);
+  };
+
+  const handleBatchDropMediaFiles = (rawFiles: File[]) => {
+    const mediaFiles = rawFiles.filter(
+      (f) =>
+        f.type.startsWith("video/") ||
+        f.type.startsWith("image/") ||
+        /\.(mp4|mov|webm|mkv|avi|png|jpg|jpeg|webp|gif)$/i.test(f.name)
+    );
+    if (mediaFiles.length === 0) {
+      showNotice("error", "Chỉ hỗ trợ kéo thả file Video hoặc Ảnh");
+      return;
+    }
+
+    let currentCues = [...showStore.getState().project.cues];
+    for (let i = 0; i < mediaFiles.length; i++) {
+      const file = mediaFiles[i];
+      const isImage =
+        file.type.startsWith("image/") ||
+        /\.(png|jpg|jpeg|webp|gif)$/i.test(file.name);
+      const objectUrl = URL.createObjectURL(file);
+      const cueId = `cue-${Date.now().toString(36)}-${i}`;
+      const autoKeymap = pickNextFreeCueKeymap(currentCues, eventLink.decks);
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, "");
+      const newCue: CueItem = {
+        id: cueId,
+        title: cleanTitle || `Tiết mục #${currentCues.length + 1}`,
+        keymap: autoKeymap,
+        source: isImage
+          ? { type: "image", path: file.name, durationMs: 0, objectUrl }
+          : {
+              type: "video",
+              path: file.name,
+              durationMs: 0,
+              hasAudio: true,
+              objectUrl
+            },
+        loopMode: isImage ? "hold_last" : "once",
+        inPointMs: 0,
+        outPointMs: null,
+        transition: { kind: "fade", durationMs: 500 },
+        volume: 1.0,
+        muted: isImage,
+        fadeAudio: true,
+        linkedAudioSlotId: null,
+        linkedAudioLabel: null
+      };
+      showStore.addCue(newCue);
+      currentCues = [...currentCues, newCue];
+      if (!isImage) {
+        probeVideoDurationMs(objectUrl, cueId);
+      }
+    }
+    void syncShowProjectToBackend(showStore.getState().project);
+    showNotice("success", `Đã thêm ${mediaFiles.length} tiết mục từ file`);
   };
 
   const handleAttachLocalMedia = (cueId: string, file: File) => {
@@ -197,7 +302,7 @@ export const App: React.FC = () => {
       : {
           type: "video",
           path: file.name,
-          durationMs: 90000,
+          durationMs: 0,
           hasAudio: true,
           objectUrl
         };
@@ -205,6 +310,9 @@ export const App: React.FC = () => {
       source: updatedSource,
       muted: isImage
     });
+    if (!isImage) {
+      probeVideoDurationMs(objectUrl, cueId);
+    }
     showNotice("success", `Đã gắn "${file.name}"`);
   };
 
@@ -219,6 +327,7 @@ export const App: React.FC = () => {
         project={project}
         playMusicConnected={eventLink.playMusicConnected}
         onChangeShowName={(name) => showStore.updateProjectMeta({ name })}
+        onNewShow={handleNewShow}
         onTriggerNativeOpen={async () => {
           const res = await loadShowFileNative();
           if (!res) return false;
@@ -269,6 +378,7 @@ export const App: React.FC = () => {
               void syncShowProjectToBackend(showStore.getState().project);
             }}
             onAttachLocalMedia={handleAttachLocalMedia}
+            onBatchDropMediaFiles={handleBatchDropMediaFiles}
             onAddNewCue={handleAddNewCue}
           />
         </div>

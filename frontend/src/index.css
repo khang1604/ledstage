@@ -105,24 +105,25 @@ input[type="range"] {
   }
 
   .led-monitor-frame {
-    width: 90% !important;
-    max-width: 344px !important;
+    width: 100% !important;
+    max-width: 390px !important;
   }
 
   .led-center-deck {
-    padding: 0.5rem !important;
-    gap: 0.5rem !important;
+    padding: 0.375rem !important;
+    gap: 0.375rem !important;
   }
 
   .led-go-btn {
-    min-height: 46px !important;
-    padding-top: 0.375rem !important;
-    padding-bottom: 0.375rem !important;
+    min-height: 36px !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
   }
 
   .led-countdown-box {
-    padding-top: 0.375rem !important;
-    padding-bottom: 0.375rem !important;
+    height: 34px !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
   }
 
   .led-tier-bottom {

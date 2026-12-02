@@ -5,7 +5,8 @@ import {
   RotateCcw,
   ArrowRightCircle,
   Snowflake,
-  Settings
+  Settings,
+  Globe
 } from "lucide-react";
 import {
   AUDIO_WARNING_THRESHOLD_SEC,
@@ -17,9 +18,9 @@ import {
   renderPreviewComposite,
   renderProgramComposite
 } from "../features/canvas/stageCanvasRenderer";
-import { getProjectorCanvas } from "../services/projectorPopup";
+import { resolveWebEmbed } from "../features/canvas/webEmbedHelper";
+import { publishProjectorState } from "../services/projectorSync";
 import {
-  subscribeTauriPreviewFrames,
   syncCueGoToBackend,
   syncFreezeBackend,
   syncLivePlaybackBackend,
@@ -44,6 +45,9 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
   const project = useShowStore((s) => s.project);
   const liveCueId = useShowStore((s) => s.liveCueId);
   const nextCueId = useShowStore((s) => s.nextCueId);
+  const previousCueId = useShowStore((s) => s.previousCueId);
+  const activeTransition = useShowStore((s) => s.activeTransition);
+  const transitionProgress = useShowStore((s) => s.transitionProgress);
   const isPlaying = useShowStore((s) => s.isPlaying);
   const isFrozen = useShowStore((s) => s.isFrozen);
   const liveElapsedMs = useShowStore((s) => s.liveElapsedMs);
@@ -54,9 +58,50 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
 
   const liveCue = project.cues.find((c) => c.id === liveCueId) ?? null;
   const nextCue = project.cues.find((c) => c.id === nextCueId) ?? null;
+  const previousCue = project.cues.find((c) => c.id === previousCueId) ?? null;
 
   const isPairedWithAudio = Boolean(liveCue && liveCue.linkedAudioSlotId !== null);
   const hasScrubber = cueHasTimelineScrubber(liveCue);
+
+  // Resolve real Web / YouTube embeds for Preview (muted/thumbnail) and Program (live)
+  const nextWebEmbed =
+    nextCue?.source.type === "web"
+      ? resolveWebEmbed(nextCue.source.url, { autoplay: false, muted: true })
+      : null;
+
+  const liveWebEmbed =
+    liveCue?.source.type === "web"
+      ? resolveWebEmbed(liveCue.source.url, {
+          autoplay: isPlaying && !isFrozen,
+          // When LED output window is active, mute operator console iframe to prevent double audio echo
+          muted: project.output.active || project.masterMuted
+        })
+      : null;
+
+  // Broadcast live stage state to the 2nd LED Output window (both Tauri WebviewWindow & Browser popup)
+  useEffect(() => {
+    publishProjectorState({
+      liveCue,
+      previousCue,
+      activeTransition,
+      transitionProgress,
+      isPlaying,
+      isFrozen,
+      masterVolume: project.masterVolume,
+      masterMuted: project.masterMuted,
+      hideCursor: project.output.hideCursor
+    });
+  }, [
+    liveCue,
+    previousCue,
+    activeTransition,
+    transitionProgress,
+    isPlaying,
+    isFrozen,
+    project.masterVolume,
+    project.masterMuted,
+    project.output.hideCursor
+  ]);
 
   // Audio Master Clock vs Video Clock calculation
   let clockLabel = "TĨNH";
@@ -104,10 +149,6 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
       remainingSec > 0 &&
       remainingSec <= AUDIO_WARNING_THRESHOLD_SEC;
   }
-
-  useEffect(() => {
-    return subscribeTauriPreviewFrames();
-  }, []);
 
   useEffect(() => {
     let rafId = 0;
@@ -158,7 +199,8 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
         isPlaying: snap.isPlaying,
         isFrozen: snap.isFrozen,
         masterVolume: snap.project.masterVolume,
-        masterMuted: snap.project.masterMuted,
+        // Mute operator console video audio when LED Output window is open to prevent echo
+        masterMuted: snap.project.masterMuted || snap.project.output.active,
         animPhaseSec
       };
 
@@ -175,19 +217,6 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
         }
       }
 
-      const projectorCanvas = getProjectorCanvas();
-      if (projectorCanvas) {
-        const projCtx = projectorCanvas.getContext("2d");
-        if (projCtx) {
-          renderProgramComposite(
-            projCtx,
-            projectorCanvas.width,
-            projectorCanvas.height,
-            progParams
-          );
-        }
-      }
-
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
@@ -198,15 +227,19 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
   }, []);
 
   const staticTypeSuffix =
-    liveCue?.source.type === "image" ? "ẢNH TĨNH" : "TRỰC TIẾP";
+    liveCue?.source.type === "image"
+      ? "ẢNH TĨNH"
+      : liveCue?.source.type === "web"
+      ? "WEB"
+      : "TRỰC TIẾP";
 
   return (
     <section
       aria-label="Khu vực giám sát Kế tiếp, Chuyển cảnh và Đang chiếu"
-      className="led-tier-top grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_224px_minmax(0,1fr)] gap-2.5 px-3.5 py-2.5 bg-stage-surface/70 border-b border-stage-border flex-shrink-0"
+      className="led-tier-top grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_148px_minmax(0,1fr)] gap-2.5 px-3.5 py-2 bg-stage-surface/70 border-b border-stage-border flex-shrink-0"
     >
-      {/* LEFT MONITOR: Kế tiếp (16:9 ~92% width, zero black sidebars) */}
-      <div className="led-monitor-card flex flex-col justify-between p-2.5 rounded-xl bg-stage-card border border-stage-border min-w-0">
+      {/* LEFT MONITOR: Kế tiếp */}
+      <div className="led-monitor-card flex flex-col justify-between p-2 rounded-xl bg-stage-card border border-stage-border min-w-0">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-amber-400" />
@@ -232,7 +265,7 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
           )}
         </div>
 
-        <div className="led-monitor-frame w-[92%] max-w-[440px] mx-auto aspect-video rounded-lg overflow-hidden bg-black border border-slate-800">
+        <div className="led-monitor-frame relative w-full max-w-[540px] mx-auto aspect-video rounded-lg overflow-hidden bg-black border border-slate-800">
           <canvas
             ref={previewCanvasRef}
             width={PREVIEW_CANVAS_WIDTH}
@@ -240,6 +273,34 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
             aria-label="Khung xem trước Kế tiếp"
             className="w-full h-full block"
           />
+
+          {/* Live Web / YouTube preview layer */}
+          {nextCue?.source.type === "web" && nextWebEmbed?.valid && (
+            <div className="absolute inset-0 bg-black">
+              {nextWebEmbed.previewThumbnailUrl ? (
+                <div className="relative w-full h-full">
+                  <img
+                    src={nextWebEmbed.previewThumbnailUrl}
+                    alt={nextCue.title}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/75 border border-slate-700 text-[10px] font-bold text-slate-100">
+                    <Globe className="w-3 h-3 text-red-400" />
+                    YouTube (Xem trước)
+                  </span>
+                </div>
+              ) : (
+                nextWebEmbed.embedUrl && (
+                  <iframe
+                    src={nextWebEmbed.embedUrl}
+                    title={`Xem trước ${nextCue.title}`}
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
+                    className="w-full h-full border-0 pointer-events-none"
+                  />
+                )
+              )}
+            </div>
+          )}
         </div>
 
         <div className="mt-1.5 text-xs font-semibold text-slate-200 truncate text-center">
@@ -247,23 +308,24 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
         </div>
       </div>
 
-      {/* CENTER SWITCHER STRIP: Single Green CTA + Oversized Clock + Mouse-Only Đóng băng */}
-      <div className="led-center-deck flex flex-col justify-between gap-2.5 p-3 rounded-xl bg-stage-card border border-stage-border">
+      {/* COMPACT CENTER SWITCHER STRIP (148px): Slim CTA + Compact Clock Pill + Compact Đóng băng */}
+      <div className="led-center-deck flex flex-col justify-center gap-2 p-2 rounded-xl bg-stage-card border border-stage-border">
         <button
           type="button"
+          disabled={project.cues.length === 0}
           onClick={() => {
             showStore.triggerGo();
             void syncCueGoToBackend();
           }}
           title="Chuyển cảnh lên màn LED (Phím Space)"
-          className="led-go-btn w-full min-h-[52px] px-3 py-2.5 rounded-xl bg-[#22C55E] hover:bg-[#4ADE80] active:scale-[0.99] text-slate-950 font-black text-sm tracking-wide shadow-lg shadow-emerald-950/70 flex items-center justify-center gap-2 transition-all cursor-pointer"
+          className="led-go-btn w-full min-h-[40px] px-2.5 py-2 rounded-lg bg-[#22C55E] hover:bg-[#4ADE80] disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.99] text-slate-950 font-black text-xs tracking-wide shadow-md shadow-emerald-950/60 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
         >
-          <ArrowRightCircle className="w-5 h-5 flex-shrink-0" />
+          <ArrowRightCircle className="w-4 h-4 flex-shrink-0" />
           <span>CHUYỂN CẢNH</span>
         </button>
 
         <div
-          className={`led-countdown-box flex-1 flex items-center justify-center px-3 py-2.5 rounded-xl bg-slate-950 border ${
+          className={`led-countdown-box h-10 flex items-center justify-center px-2.5 rounded-lg bg-slate-950 border ${
             isAudioEnded
               ? "border-amber-500/80 bg-amber-950/20"
               : isWarningAmber
@@ -275,12 +337,12 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
           <span
             className={`font-black font-mono tabular-nums tracking-tight ${
               isAudioEnded
-                ? "text-lg text-amber-300"
+                ? "text-xs text-amber-300"
                 : clockLabel === "TĨNH"
-                ? "text-xl text-slate-400"
+                ? "text-xs text-slate-400"
                 : isWarningAmber
-                ? "text-2xl sm:text-3xl text-amber-400"
-                : "text-2xl sm:text-3xl text-emerald-400"
+                ? "text-lg text-amber-400"
+                : "text-lg text-emerald-400"
             }`}
           >
             {clockLabel}
@@ -294,19 +356,19 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
             void syncFreezeBackend(showStore.getState().isFrozen);
           }}
           title="Giữ tĩnh khung hình đang chiếu (Chỉ bấm chuột)"
-          className={`w-full min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             isFrozen
               ? "bg-cyan-400 text-slate-950 border-cyan-200 ring-2 ring-cyan-300"
               : "bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700"
           }`}
         >
-          <Snowflake className="w-4 h-4 flex-shrink-0" />
+          <Snowflake className="w-3.5 h-3.5 flex-shrink-0" />
           <span>Đóng băng</span>
         </button>
       </div>
 
-      {/* RIGHT MONITOR: Đang chiếu (16:9 ~92% width, hides 00:00 scrub bar on static images) */}
-      <div className="led-monitor-card flex flex-col justify-between p-2.5 rounded-xl bg-stage-card border border-red-900/60 min-w-0">
+      {/* RIGHT MONITOR: Đang chiếu */}
+      <div className="led-monitor-card flex flex-col justify-between p-2 rounded-xl bg-stage-card border border-red-900/60 min-w-0">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-red-500" />
@@ -349,7 +411,7 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
           )}
         </div>
 
-        <div className="led-monitor-frame w-[92%] max-w-[440px] mx-auto aspect-video rounded-lg overflow-hidden bg-black border border-red-900/60">
+        <div className="led-monitor-frame relative w-full max-w-[540px] mx-auto aspect-video rounded-lg overflow-hidden bg-black border border-red-900/60">
           <canvas
             ref={programCanvasRef}
             width={PREVIEW_CANVAS_WIDTH}
@@ -357,6 +419,21 @@ export const PreviewProgramBar: React.FC<PreviewProgramBarProps> = ({
             aria-label="Khung giám sát Đang chiếu"
             className="w-full h-full block"
           />
+
+          {/* Live Web / YouTube / Slides iframe layer */}
+          {liveCue?.source.type === "web" &&
+            liveWebEmbed?.valid &&
+            liveWebEmbed.embedUrl && (
+              <iframe
+                key={`${liveCue.id}-${liveWebEmbed.embedUrl}`}
+                src={liveWebEmbed.embedUrl}
+                title={liveCue.title}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                className="absolute inset-0 w-full h-full border-0 bg-black"
+              />
+            )}
         </div>
 
         {hasScrubber ? (

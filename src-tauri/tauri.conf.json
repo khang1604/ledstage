@@ -25,7 +25,20 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: https://asset.localhost data: blob:; media-src 'self' asset: https://asset.localhost data: blob:; style-src 'self'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* ws://*;"
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/**",
+          "$DESKTOP/**",
+          "$DOCUMENT/**",
+          "$DOWNLOAD/**",
+          "$PICTURE/**",
+          "$VIDEO/**",
+          "$APPDATA/**",
+          "$APPCACHE/**"
+        ]
+      },
+      "csp": "default-src 'self'; img-src 'self' asset: https://asset.localhost http://asset.localhost https: data: blob:; media-src 'self' asset: https://asset.localhost http://asset.localhost https: data: blob: mediastream:; frame-src https: http:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* ws://*;"
     }
   },
   "bundle": {

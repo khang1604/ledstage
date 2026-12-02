@@ -107,6 +107,7 @@ describe("Loaded-Only PlayMusicMiniDeck, Drag-Drop Cue Grid & Tauri WS Guard", (
           onMoveCueToIndex,
           onPairCueAudio,
           onAttachLocalMedia: vi.fn(),
+          onBatchDropMediaFiles: vi.fn(),
           onAddNewCue: vi.fn()
         })
       );

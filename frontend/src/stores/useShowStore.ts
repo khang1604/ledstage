@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { DeckSummary } from "@event-suite/protocol";
-import { createDemoShowProject } from "../data/demoShow";
+import { createEmptyShowProject } from "../data/demoShow";
 import type {
   CueItem,
   OutputConfig,
@@ -41,7 +41,7 @@ type StoreListener = () => void;
 type AudioCommandListener = (command: OutgoingAudioCommand) => void;
 
 function createInitialState(
-  project: ShowProject = createDemoShowProject()
+  project: ShowProject = createEmptyShowProject()
 ): ShowEngineState {
   const firstCue = project.cues[0] ?? null;
   const secondCue = project.cues[1] ?? firstCue;
@@ -53,7 +53,7 @@ function createInitialState(
     previousCueId: null,
     activeTransition: null,
     transitionProgress: 1,
-    isPlaying: true,
+    isPlaying: Boolean(firstCue),
     isFrozen: false,
     liveElapsedMs: 0,
     liveDurationMs: getCueEffectiveDurationMs(firstCue),

@@ -1,4 +1,16 @@
+import { isTauriRuntime } from "../../services/tauriBridge";
 import type { CueItem } from "../../types/show";
+
+type ConvertFileSrcFn = (filePath: string, protocol?: string) => string;
+let cachedConvertFileSrc: ConvertFileSrcFn | null = null;
+
+if (typeof window !== "undefined" && isTauriRuntime()) {
+  void import("@tauri-apps/api/core")
+    .then((mod) => {
+      cachedConvertFileSrc = mod.convertFileSrc;
+    })
+    .catch(() => undefined);
+}
 
 interface CachedVideoEntry {
   url: string;
@@ -39,13 +51,20 @@ export function getProxyFrameImage(
 export function resolveCueMediaUrl(cue: CueItem): string | null {
   if (cue.source.type === "video" || cue.source.type === "image") {
     if (cue.source.objectUrl) return cue.source.objectUrl;
+    const raw = cue.source.path.trim();
     if (
-      cue.source.path.startsWith("blob:") ||
-      cue.source.path.startsWith("data:") ||
-      cue.source.path.startsWith("http://") ||
-      cue.source.path.startsWith("https://")
+      raw.startsWith("blob:") ||
+      raw.startsWith("data:") ||
+      raw.startsWith("http://") ||
+      raw.startsWith("https://") ||
+      raw.startsWith("asset:")
     ) {
-      return cue.source.path;
+      return raw;
+    }
+    const isAbsoluteDiskPath =
+      /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith("/");
+    if (isAbsoluteDiskPath && cachedConvertFileSrc) {
+      return cachedConvertFileSrc(raw);
     }
   }
   return null;

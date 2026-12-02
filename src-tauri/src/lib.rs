@@ -15,8 +15,9 @@ use crate::commands_io::{
     pick_or_resolve_bundle_dir, pick_or_resolve_open_path, pick_or_resolve_save_path,
     read_bounded_show_file, write_show_file,
 };
-use crate::engine::compositor::CompositorThreadHandle;
-use crate::engine::output_window::{ensure_native_led_window, list_monitors_info, MonitorInfo};
+use crate::engine::output_window::{
+    ensure_projector_webview_window, list_monitors_info, MonitorInfo,
+};
 use crate::engine::state::EngineStateSnapshot;
 use crate::engine::{RuntimeEngine, SharedEngine};
 use crate::envelope::JSendResponse;
@@ -267,18 +268,12 @@ pub fn configure_led_output(
     state: State<'_, AppManagedState>,
     config: OutputConfig,
 ) -> JSendResponse<OutputConfig> {
-    match ensure_native_led_window(&app, &config) {
-        Ok(Some((window, width, height))) => {
-            let comp_res = CompositorThreadHandle::spawn(window, width, height);
+    match ensure_projector_webview_window(&app, &config) {
+        Ok(Some((width, height))) => {
             let mut eng = state.engine.lock().unwrap_or_else(|e| e.into_inner());
             eng.set_output_config(config.clone());
-            match comp_res {
-                Ok(handle) => {
-                    eng.attach_compositor(Some(handle), width, height);
-                    JSendResponse::ok_with_message(config, "Đã bật màn hình LED thuần GPU")
-                }
-                Err(err) => JSendResponse::err("GPU_SURFACE_ERROR", err),
-            }
+            eng.attach_compositor(None, width, height);
+            JSendResponse::ok_with_message(config, "Đã bật cửa sổ màn hình LED")
         }
         Ok(None) => {
             let mut eng = state.engine.lock().unwrap_or_else(|e| e.into_inner());

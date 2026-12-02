@@ -1,11 +1,12 @@
 import React, { useRef } from "react";
-import { FolderOpen, Save, Monitor, Settings } from "lucide-react";
+import { FilePlus2, FolderOpen, Save, Monitor, Settings } from "lucide-react";
 import type { ShowProject } from "../types/show";
 
 export interface TopToolbarProps {
   project: ShowProject;
   playMusicConnected: boolean;
   onChangeShowName: (name: string) => void;
+  onNewShow: () => void;
   onTriggerNativeOpen?: () => Promise<boolean>;
   onImportShowFile: (file: File) => void;
   onSaveShow: () => void;
@@ -18,6 +19,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   project,
   playMusicConnected,
   onChangeShowName,
+  onNewShow,
   onTriggerNativeOpen,
   onImportShowFile,
   onSaveShow,
@@ -55,6 +57,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       <div className="flex items-center gap-2 flex-wrap">
         {/* Cluster 2: Quiet Ghost File Buttons */}
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onNewShow}
+            title="Tạo kịch bản Show mới trống"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+          >
+            <FilePlus2 className="w-3.5 h-3.5 text-slate-400" />
+            <span>Show mới</span>
+          </button>
+
           <button
             type="button"
             onClick={async () => {

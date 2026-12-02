@@ -1,4 +1,5 @@
 import type { CueItem, TransitionSpec } from "../../types/show";
+import { getLiveVideoElement } from "./liveStreamRegistry";
 import {
   getOrCreateImageElement,
   getOrCreateVideoElement,
@@ -93,14 +94,14 @@ function drawProceduralCueBackdrop(
   ) {
     const subLabel =
       cue.source.type === "capture_card"
-        ? cue.source.label || "Camera Trực Tiếp"
+        ? "Chưa kết nối Camera / HDMI — Bấm ⚙ để chọn thiết bị"
         : cue.source.type === "screen"
-        ? cue.source.label || "Màn Hình Trình Chiếu"
+        ? "Chưa chọn cửa sổ / màn hình — Bấm ⚙ để chọn"
         : cue.source.type === "ndi"
         ? cue.source.sourceName
         : cue.source.url;
     ctx.fillStyle = "rgba(148, 163, 184, 0.85)";
-    ctx.font = `600 ${Math.max(11, Math.round(width * 0.024))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.font = `600 ${Math.max(11, Math.round(width * 0.022))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
     ctx.fillText(subLabel, width / 2, height * 0.6);
   }
   ctx.restore();
@@ -137,6 +138,24 @@ export function drawSingleCueSurface(
         height
       );
       ctx.drawImage(videoEl, rect.x, rect.y, rect.w, rect.h);
+      return;
+    }
+  }
+
+  if (cue.source.type === "screen" || cue.source.type === "capture_card") {
+    const liveVideo = getLiveVideoElement(cue.id, {
+      shouldPlayAudio:
+        cue.source.type === "screen" && options.shouldPlayMedia,
+      volume: options.effectiveVolume
+    });
+    if (liveVideo) {
+      const rect = computeCoverDrawRect(
+        liveVideo.videoWidth,
+        liveVideo.videoHeight,
+        width,
+        height
+      );
+      ctx.drawImage(liveVideo, rect.x, rect.y, rect.w, rect.h);
       return;
     }
   }
