@@ -82,14 +82,49 @@ export async function startScreenCaptureForCue(
     typeof navigator.mediaDevices.getDisplayMedia !== "function"
   ) {
     throw new Error(
-      "Trình duyệt / môi trường hiện tại không hỗ trợ API Quay cửa sổ (getDisplayMedia)."
+      "Trình duyệt / WebView hiện tại không hỗ trợ Quay cửa sổ (getDisplayMedia). Hãy mở http://localhost:5174 bằng Chrome / Edge."
     );
   }
 
-  const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: 30, max: 60 } },
-    audio: true
-  });
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 60 } },
+      audio: true
+    });
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : "";
+    const errMsg = err instanceof Error ? err.message.toLowerCase() : "";
+    const isUnsupported =
+      errName === "NotSupportedError" ||
+      errName === "OverconstrainedError" ||
+      errMsg.includes("not supported");
+
+    if (!isUnsupported) {
+      throw err;
+    }
+
+    // Retry video-only (window targets & Linux browsers often reject audio: true)
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false
+      });
+    } catch (retryErr) {
+      const retryName = retryErr instanceof Error ? retryErr.name : "";
+      const retryMsg =
+        retryErr instanceof Error ? retryErr.message.toLowerCase() : "";
+      if (
+        retryName === "NotSupportedError" ||
+        retryMsg.includes("not supported")
+      ) {
+        throw new Error(
+          "Trình duyệt tích hợp trong IDE / WebView hiện không hỗ trợ hộp thoại Quay cửa sổ (Not supported). Hãy mở http://localhost:5174 bằng Chrome hoặc Edge trên máy để dùng ngay!"
+        );
+      }
+      throw retryErr;
+    }
+  }
 
   const videoTrack = stream.getVideoTracks()[0];
   const label = videoTrack?.label?.trim() || "Màn hình / Cửa sổ đang quay";
