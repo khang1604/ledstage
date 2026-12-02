@@ -1,6 +1,6 @@
 [package]
 name = "ledstage"
-version = "1.0.0"
+version = "1.0.1"
 description = "Lightweight Live Event LED Screen Playout & Stage Cue Workstation"
 authors = ["Khangdev"]
 edition = "2021"
